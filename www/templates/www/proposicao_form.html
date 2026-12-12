@@ -6,31 +6,50 @@
 <form method="post">
     {% csrf_token %}
 
+    {{ form.non_field_errors }}
+
     <div class="row">
         <div class="col-md-4 mb-3">
             <label class="form-label">Tipo</label>
             {{ form.tipo }}
+            {{ form.tipo.errors }}
         </div>
-        <div class="col-md-3 mb-3">
-            <label class="form-label">Número</label>
+        <div class="col-md-4 mb-3">
+            <label class="form-label">Número (ID)</label>
+            {{ form.numero }}
+            {{ form.numero.errors }}
+        </div>
+        <div class="col-md-4 mb-3">
+            <label class="form-label">Número Formatado</label>
             {{ form.numero_formatado }}
+            {{ form.numero_formatado.errors }}
         </div>
     </div>
 
+    <div class="row">
+        <div class="col-md-4 mb-3">
+            <label class="form-label">Data de Publicação</label>
+            {{ form.data_publicacao }}
+            {{ form.data_publicacao.errors }}
+        </div>
+    </div>
 
     <div class="mb-3">
         <label class="form-label">Autores</label>
         {{ form.autores }}
+        {{ form.autores.errors }}
     </div>
 
     <div class="mb-3">
         <label class="form-label">Ementa</label>
         {{ form.ementa }}
+        {{ form.ementa.errors }}
     </div>
 
     <div class="mb-3">
         <label class="form-label">Link da Proposição</label>
         {{ form.link_proposicao }}
+        {{ form.link_proposicao.errors }}
     </div>
 
     <button class="btn btn-primary">Salvar</button>

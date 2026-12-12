@@ -1,5 +1,3 @@
-from pickle import TRUE
-
 from django.db import models
 from django.conf import settings
 from django_ckeditor_5.fields import CKEditor5Field
@@ -7,7 +5,6 @@ from django_ckeditor_5.fields import CKEditor5Field
 from django.db.models.signals import post_save
 from django.dispatch import receiver
 from django.contrib.auth import get_user_model
-from minhas_libs import math_utils
 from minhas_libs.math_utils import obter_ordinal
 
 User = get_user_model()
@@ -161,6 +158,10 @@ class Reuniao(models.Model):
 
     numero = models.PositiveIntegerField(verbose_name="Ordem")
 
+    # 🔹 Ano mantido em coluna própria para permitir unicidade
+    #    (comissão + ordem + ano) no banco. Sincronizado com data.year no save().
+    ano = models.PositiveIntegerField(editable=False)
+
     data = models.DateField()
     hora = models.TimeField()
 
@@ -187,10 +188,13 @@ class Reuniao(models.Model):
     tem_conclusao = models.BooleanField(null=True, blank=True, verbose_name="Tem Conclusão")
     tem_conclusao_assinada = models.BooleanField(null=True, blank=True, verbose_name="Conclusão Assinada")
 
-    @property
-    def ano(self):
-        """Ano da reunião, derivado da própria data."""
-        return self.data.year if self.data else None
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["comissao", "numero", "ano"],
+                name="unique_reuniao_comissao_numero_ano",
+            )
+        ]
 
     @property
     def descricao(self):
@@ -209,6 +213,13 @@ class Reuniao(models.Model):
 
     def __str__(self):
         return self.descricao
+
+    def save(self, *args, **kwargs):
+        # Mantém a coluna `ano` sempre em sincronia com a data da reunião.
+        if self.data:
+            self.ano = self.data.year
+        super().save(*args, **kwargs)
+
 
 #########################################################################################
 

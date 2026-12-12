@@ -3,6 +3,8 @@
 {% block content %}
 <h3 class="mb-3">Proposições</h3>
 
+<a href="{% url 'proposicao_create' %}" class="btn btn-primary mb-3">Nova Proposição</a>
+
 {% if not request.user.is_superuser %}
 <div class="alert alert-info">
     Comissão atual: <strong>{{ request.user.perfil.comissao_padrao }}</strong>
@@ -81,6 +83,8 @@
             <td>{{ p.comissao_atual|default:"—" }}</td>
             <td>{{ p.relator_atual|default:"—" }}</td>
             <td>
+                <a href="{% url 'proposicao_detail' p.pk %}">Ver</a>
+                &nbsp;|&nbsp;
                 <a href="{% url 'tramitacao_list' p.pk %}">Tramitações</a>
             </td>
         </tr>

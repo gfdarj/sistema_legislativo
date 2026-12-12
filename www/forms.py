@@ -1,7 +1,7 @@
 from django import forms
 from django.core.exceptions import ValidationError
 from django_ckeditor_5.widgets import CKEditor5Widget
-from www.models import Proposicao, Tramitacao, Autor, Reuniao, ParecerVencido
+from www.models import Proposicao, Tramitacao, Autor, Reuniao, ParecerVencido, Comissao
 
 
 class NullBooleanSelectNA(forms.NullBooleanSelect):
@@ -29,6 +29,31 @@ class AutorForm(forms.ModelForm):
             "nome": forms.TextInput(attrs={"class": "form-control"}),
             "sexo": forms.Select(attrs={"class": "form-select"}),
             "ativo": forms.CheckboxInput(attrs={"class": "form-check-input"}),
+        }
+
+
+class ProposicaoForm(forms.ModelForm):
+    class Meta:
+        model = Proposicao
+        fields = [
+            "tipo",
+            "numero",
+            "numero_formatado",
+            "ementa",
+            "data_publicacao",
+            "autores",
+            "link_proposicao",
+        ]
+        widgets = {
+            "tipo": forms.Select(attrs={"class": "form-select"}),
+            "numero": forms.TextInput(attrs={"class": "form-control"}),
+            "numero_formatado": forms.TextInput(attrs={"class": "form-control"}),
+            "ementa": forms.Textarea(attrs={"class": "form-control", "rows": 3}),
+            "data_publicacao": forms.DateInput(
+                attrs={"type": "date", "class": "form-control"}
+            ),
+            "autores": forms.SelectMultiple(attrs={"class": "form-select"}),
+            "link_proposicao": forms.TextInput(attrs={"class": "form-control"}),
         }
 
 
@@ -187,7 +212,19 @@ class ReuniaoForm(forms.ModelForm):
         }
 
     def __init__(self, *args, **kwargs):
+        user = kwargs.pop("user", None)
         super().__init__(*args, **kwargs)
+
+        # 🔒 Usuário comum só pode criar/editar reuniões da própria comissão.
+        if (
+            user
+            and not user.is_superuser
+            and hasattr(user, "perfil")
+            and user.perfil.comissao_padrao_id
+        ):
+            self.fields["comissao"].queryset = Comissao.objects.filter(
+                pk=user.perfil.comissao_padrao_id
+            )
 
         for name, field in self.fields.items():
             widget = field.widget

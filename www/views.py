@@ -3,20 +3,30 @@ from django.db import transaction
 from django.shortcuts import redirect, render
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.views import View
-from django.db.models import Q
+from django.db.models import F, Max, OuterRef, Q, Subquery
 from django.views.generic import ListView, DetailView, CreateView, TemplateView, UpdateView, DeleteView
 from django.urls import reverse_lazy
 from django.template.loader import render_to_string
 from weasyprint import HTML
-from django.forms import formset_factory
-#from django.forms import modelformset_factory
-#from django.forms import inlineformset_factory
 from django.shortcuts import get_object_or_404
 from django.utils.timezone import now
 from datetime import timedelta
 #-----
 from www.models import *
 from www.forms import *
+
+
+def _comissao_permitida(user, comissao):
+    """True se o usuário pode escrever em `comissao` (superusuário ou a própria)."""
+    if user.is_superuser:
+        return True
+    perfil = getattr(user, "perfil", None)
+    return bool(
+        perfil
+        and perfil.comissao_padrao_id
+        and comissao
+        and perfil.comissao_padrao_id == comissao.id
+    )
 
 
 
@@ -60,10 +70,19 @@ class ProposicaoListView(LoginRequiredMixin, ListView):
         return comissao
 
     def get_queryset(self):
+        # 🔹 Relator da tramitação MAIS RECENTE de cada proposição.
+        relator_ultima = (
+            Tramitacao.objects
+            .filter(proposicao=OuterRef("pk"))
+            .order_by("-data_entrada", "-pk")
+            .values("relator_id")[:1]
+        )
+
         qs = (
             Proposicao.objects
             .annotate(
-                ultima_data=models.Max("tramitacoes__data_entrada")
+                ultima_data=Max("tramitacoes__data_entrada"),
+                relator_ultima=Subquery(relator_ultima),
             )
             .select_related("tipo")
             .prefetch_related(
@@ -85,7 +104,7 @@ class ProposicaoListView(LoginRequiredMixin, ListView):
                 comissao_usuario = user.perfil.comissao_padrao
                 qs = qs.filter(
                     Q(
-                        tramitacoes__data_entrada=models.F("ultima_data"),
+                        tramitacoes__data_entrada=F("ultima_data"),
                         tramitacoes__comissao=comissao_usuario,
                     )
                     | Q(tramitacoes__isnull=True)
@@ -126,17 +145,18 @@ class ProposicaoListView(LoginRequiredMixin, ListView):
         if comissao_filtro:
             qs = qs.filter(
                 Q(
-                    tramitacoes__data_entrada=models.F("ultima_data"),
+                    tramitacoes__data_entrada=F("ultima_data"),
                     tramitacoes__comissao_id=comissao_filtro,
                 )
                 | Q(tramitacoes__isnull=True)
             )
 
-        # 🟡 Aguardando parecer do relator (NOVA REGRA CORRETA)
+        # 🟡 Aguardando parecer do relator: a tramitação MAIS RECENTE
+        #    (não qualquer tramitação) ainda não tem relator definido.
         if aguardando_parecer == "1":
-            qs = (
-                qs
-                .exclude(tramitacoes__relator__isnull=False)
+            qs = qs.filter(
+                tramitacoes__isnull=False,
+                relator_ultima__isnull=True,
             )
 
         return qs.distinct().order_by("numero")
@@ -160,6 +180,15 @@ class ProposicaoListView(LoginRequiredMixin, ListView):
         return context
 
 
+class ProposicaoCreateView(LoginRequiredMixin, CreateView):
+    model = Proposicao
+    form_class = ProposicaoForm
+    template_name = "www/proposicao_form.html"
+
+    def get_success_url(self):
+        return reverse_lazy("proposicao_detail", kwargs={"pk": self.object.pk})
+
+
 class ProposicaoDetailView(LoginRequiredMixin, DetailView):
     model = Proposicao
     template_name = "www/proposicao_detail.html"
@@ -175,27 +204,36 @@ class DashboardView(LoginRequiredMixin, TemplateView):
         Calcula os 4 indicadores do dashboard.
         comissao=None -> visão global do sistema.
         """
-        # 🔹 Proposições com data da última tramitação
+        # 🔹 Proposições com data da última tramitação e relator da última.
+        relator_ultima = (
+            Tramitacao.objects
+            .filter(proposicao=OuterRef("pk"))
+            .order_by("-data_entrada", "-pk")
+            .values("relator_id")[:1]
+        )
+
         proposicoes = (
             Proposicao.objects
             .annotate(
-                ultima_data=models.Max("tramitacoes__data_entrada")
+                ultima_data=Max("tramitacoes__data_entrada"),
+                relator_ultima=Subquery(relator_ultima),
             )
         )
 
         # 🔹 Filtra apenas a última tramitação da comissão
         if comissao:
             proposicoes = proposicoes.filter(
-                tramitacoes__data_entrada=models.F("ultima_data"),
+                tramitacoes__data_entrada=F("ultima_data"),
                 tramitacoes__comissao=comissao
             )
 
         total = proposicoes.distinct().count()
 
-        # Aguardando parecer do relator
+        # Aguardando parecer do relator: a tramitação MAIS RECENTE
+        # (não qualquer tramitação) ainda não tem relator definido.
         aguardando_parecer = (
             proposicoes
-            .exclude(tramitacoes__relator__isnull=False)
+            .filter(tramitacoes__isnull=False, relator_ultima__isnull=True)
             .distinct()
             .count()
         )
@@ -207,22 +245,17 @@ class DashboardView(LoginRequiredMixin, TemplateView):
             entradas_periodo = entradas_periodo.filter(comissao=comissao)
         entradas_periodo = entradas_periodo.count()
 
-        # Tempo médio na comissão (dias)
-        tramitacoes = Tramitacao.objects.all()
-        if comissao:
-            tramitacoes = tramitacoes.filter(comissao=comissao)
-
-        tramitacoes = tramitacoes.annotate(
-            dias=models.ExpressionWrapper(
-                now().date() - models.F("data_entrada"),
-                output_field=models.DurationField()
-            )
+        # Tempo médio na comissão (dias) — calculado sobre as datas,
+        # sem instanciar todos os objetos em memória.
+        datas_qs = (
+            Tramitacao.objects.filter(comissao=comissao)
+            if comissao
+            else Tramitacao.objects.all()
         )
-
-        if tramitacoes.exists():
-            tempo_medio = (
-                sum(t.dias.days for t in tramitacoes) / tramitacoes.count()
-            )
+        datas = list(datas_qs.values_list("data_entrada", flat=True))
+        if datas:
+            hoje = now().date()
+            tempo_medio = sum((hoje - d).days for d in datas) / len(datas)
         else:
             tempo_medio = 0
 
@@ -646,6 +679,11 @@ class TramitacaoPDFView(LoginRequiredMixin, View):
     def get(self, request, pk, *args, **kwargs):
         tramitacao = get_object_or_404(Tramitacao, pk=pk)
 
+        # 🔒 Apenas o superusuário ou o usuário da própria comissão
+        #    pode gerar o PDF do parecer.
+        if not _comissao_permitida(request.user, tramitacao.comissao):
+            raise Http404("Acesso negado")
+
         html_string = render_to_string(
             "www/tramitacoes/tramitacao_pdf.html",
             {"tramitacao": tramitacao}
@@ -854,12 +892,31 @@ class ReuniaoCreateView(LoginRequiredMixin, CreateView):
             initial["comissao"] = user.perfil.comissao_padrao_id
         return initial
 
+    def get_form_kwargs(self):
+        kwargs = super().get_form_kwargs()
+        kwargs["user"] = self.request.user
+        return kwargs
+
 
 class ReuniaoUpdateView(LoginRequiredMixin, UpdateView):
     model = Reuniao
     form_class = ReuniaoForm
     template_name = "www/reunioes/reuniao_form.html"
     success_url = reverse_lazy("reuniao_list")
+
+    def get_form_kwargs(self):
+        kwargs = super().get_form_kwargs()
+        kwargs["user"] = self.request.user
+        return kwargs
+
+    def get_object(self, queryset=None):
+        obj = super().get_object(queryset)
+
+        # 🔒 Usuário comum só edita reuniões da própria comissão.
+        if not _comissao_permitida(self.request.user, obj.comissao):
+            raise Http404("Acesso negado")
+
+        return obj
 
 
 class ReuniaoDetailView(LoginRequiredMixin, DetailView):
@@ -872,6 +929,15 @@ class ReuniaoDeleteView(LoginRequiredMixin, DeleteView):
     model = Reuniao
     template_name = "www/reunioes/reuniao_confirm_delete.html"
     success_url = reverse_lazy("reuniao_list")
+
+    def get_object(self, queryset=None):
+        obj = super().get_object(queryset)
+
+        # 🔒 Usuário comum só exclui reuniões da própria comissão.
+        if not _comissao_permitida(self.request.user, obj.comissao):
+            raise Http404("Acesso negado")
+
+        return obj
 
 
 

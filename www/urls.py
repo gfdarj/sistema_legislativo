@@ -31,15 +31,16 @@ urlpatterns = [
 
 
     path("proposicao/", ProposicaoListView.as_view(), name="proposicao_list"),
+    path("proposicao/nova/", ProposicaoCreateView.as_view(), name="proposicao_create"),
+    path("proposicao/<str:pk>/", ProposicaoDetailView.as_view(), name="proposicao_detail"),
 
-
-    path("proposicao/<int:proposicao_id>/tramitacoes/", TramitacaoListView.as_view(), name="tramitacao_list"),
-    ####path("proposicao/<int:proposicao_id>/tramitacoes/nova/", TramitacaoCreateView.as_view(), name="tramitacao_create"),
+    # 🔹 `numero` (PK) é CharField, então o conversor das rotas é <str>.
+    path("proposicao/<str:proposicao_id>/tramitacoes/", TramitacaoListView.as_view(), name="tramitacao_list"),
     # 👉 TELA ÚNICA (Tramitação + Parecer do Relator)
     path("proposicao/<str:proposicao_id>/tramitacoes/nova/", TramitacaoComParecerCreateView.as_view(), name="tramitacao_create"),
-    path("proposicao/<int:proposicao_id>/tramitacoes/<int:t>/", TramitacaoDetailView.as_view(), name="tramitacao_detail"),
-    path("proposicao/<int:proposicao_id>/tramitacoes/<int:t>/editar/", TramitacaoUpdateView.as_view(), name="tramitacao_update"),
-    path("proposicao/<int:proposicao_id>/tramitacoes/<int:t>/excluir/", TramitacaoDeleteView.as_view(), name="tramitacao_delete"),
+    path("proposicao/<str:proposicao_id>/tramitacoes/<int:t>/", TramitacaoDetailView.as_view(), name="tramitacao_detail"),
+    path("proposicao/<str:proposicao_id>/tramitacoes/<int:t>/editar/", TramitacaoUpdateView.as_view(), name="tramitacao_update"),
+    path("proposicao/<str:proposicao_id>/tramitacoes/<int:t>/excluir/", TramitacaoDeleteView.as_view(), name="tramitacao_delete"),
     path("tramitacao/<int:pk>/pdf/", TramitacaoPDFView.as_view(), name="tramitacao_pdf"),
 
     # 👉 Votos vencidos: telas próprias, ligadas a uma tramitação já salva

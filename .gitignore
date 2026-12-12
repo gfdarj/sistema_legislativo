@@ -1,0 +1,28 @@
+# Byte-compiled / optimized / DLL files
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Ambientes virtuais
+.venv/
+venv/
+env/
+
+# IDE
+.idea/
+.vscode/
+*.iml
+
+# Banco de dados e dumps (não versionar dados)
+*.sqlite3
+meubanco.json
+*.sql
+
+# Arquivos de mídia enviados
+media/
+
+# Arquivos estáticos coletados
+staticfiles/
+
+# Outros
+.DS_Store
